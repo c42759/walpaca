@@ -8,3 +8,6 @@
 .env
 *.db-journal
 *.pyc
+certs/*.key
+certs/*.crt
+certs/*.pem
