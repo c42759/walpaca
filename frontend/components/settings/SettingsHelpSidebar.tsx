@@ -82,6 +82,11 @@ export const SettingsHelpSidebar: React.FC<SettingsHelpSidebarProps> = ({ active
                         title="TTS Audio Output"
                         content={<p className="text-sm text-[#8e90a6]">Ensure your browser permission allows HTML5 Web Audio auto-play for seamless speech output.</p>}
                     />
+
+                    <WidgetSimple
+                        title="Focus Window"
+                        content={<p className="text-sm text-[#8e90a6]">Limits how many recent history messages are sent to the LLM per turn (in addition to system prompt, new user message, and tools). Use <code className="bg-[#eaecf9] px-1 py-0.5 rounded text-[#7678ed]">0</code> for full history.</p>}
+                    />
                 </>
             )}
 

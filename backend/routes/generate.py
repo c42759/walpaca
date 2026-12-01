@@ -774,6 +774,7 @@ def _build_messages_payload(
     chat_id: str = None,
     active_model: str = None,
     active_pref=None,
+    exclude_message_id: str = None,
 ) -> list:
     """Constructs normalized message payload with multimodal images, document attachments,
     and multi-agent speaker attribution prefixing.
@@ -815,14 +816,36 @@ def _build_messages_payload(
         else:
             attach_all_files = False
 
+    raw_focus_window = data.get("focus_window")
+    if raw_focus_window is None:
+        if has_app_context():
+            try:
+                pref_row = Preference.query.get("focus_window")
+                raw_focus_window = pref_row.get_value() if pref_row else 0
+            except Exception:
+                raw_focus_window = 0
+        else:
+            raw_focus_window = 0
+    try:
+        if isinstance(raw_focus_window, bool) or raw_focus_window is None:
+            focus_window = 0
+        else:
+            focus_window = max(0, int(raw_focus_window))
+    except (TypeError, ValueError):
+        focus_window = 0
+
     if chat_id and not messages and not prompt:
         chat = Chat.query.get(chat_id)
         if chat:
-            chat_msgs = (
-                Message.query.filter_by(chat_id=chat_id)
-                .order_by(Message.date_time.asc())
-                .all()
-            )
+            query = Message.query.filter_by(chat_id=chat_id)
+            if exclude_message_id:
+                query = query.filter(Message.id != exclude_message_id)
+            chat_msgs = query.order_by(Message.date_time.asc()).all()
+            if focus_window > 0 and chat_msgs:
+                if chat_msgs[-1].role == "user":
+                    chat_msgs = chat_msgs[-(focus_window + 1):]
+                else:
+                    chat_msgs = chat_msgs[-focus_window:]
             chat_agents = get_chat_agents(chat_id)
             distinct_models = {
                 str(m.model).strip().lower()
@@ -922,6 +945,11 @@ def _build_messages_payload(
         return [user_msg]
 
     if messages:
+        if focus_window > 0:
+            if messages[-1].get("role") == "user":
+                messages = messages[-(focus_window + 1):]
+            else:
+                messages = messages[-focus_window:]
         chat_agents = get_chat_agents(chat_id) if chat_id and has_app_context() else []
         distinct_models = {
             str(m.get("model")).strip().lower()
@@ -1186,7 +1214,11 @@ def generate_response(chat_id=None):
     resolved_model_name, pref_match = _resolve_physical_model_name(model, instance_id)
     message_id = _create_processing_message(chat_id, model)
     messages_payload = _build_messages_payload(
-        data, chat_id, active_model=model, active_pref=pref_match
+        data,
+        chat_id,
+        active_model=model,
+        active_pref=pref_match,
+        exclude_message_id=message_id,
     )
     active_folder_uuid = _resolve_chat_folder_uuid(chat_id, data)
 

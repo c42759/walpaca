@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch, MagicMock
 from main import create_app
-from models import db, Instance, InstanceModel, ModelPreferences, Chat, ChatFolder, Preference
+from models import db, Instance, InstanceModel, ModelPreferences, Chat, ChatFolder, Preference, Message
 
 
 class GeneratePrefResolutionTestCase(unittest.TestCase):
@@ -294,6 +294,116 @@ class GeneratePrefResolutionTestCase(unittest.TestCase):
         self.assertIn("Folder ID: folder-uuid-123", sys_content)
         self.assertIn("Chat Name: Architecture Discussion", sys_content)
         self.assertIn("Chat ID: chat-uuid-456", sys_content)
+
+    @patch("routes.generate.McpManager.to_ollama_tools")
+    @patch("routes.generate.McpManager.get_enabled_tools")
+    @patch("ollama.Client")
+    def test_focus_window_limits_history_plus_new_user_message(
+        self, mock_client_cls, mock_get_tools, mock_to_ollama_tools
+    ):
+        mock_client = MagicMock()
+        mock_client_cls.return_value = mock_client
+        mock_client.show.return_value = {"capabilities": ["completion", "tools"]}
+
+        mock_tool = MagicMock()
+        mock_tool.name = "dummy_tool"
+        mock_get_tools.return_value = [(MagicMock(), mock_tool)]
+        dummy_ollama_tools = [{"type": "function", "function": {"name": "dummy_tool"}}]
+        mock_to_ollama_tools.return_value = dummy_ollama_tools
+
+        chunk = MagicMock()
+        chunk.message.content = "Focused reply."
+        chunk.message.thinking = ""
+        chunk.message.tool_calls = None
+        chunk.done = True
+        chunk.total_duration = 1000000
+        mock_client.chat.return_value = iter([chunk])
+
+        chat_id = "chat-focus-window-10"
+        with self.app.app_context():
+            Message.query.filter_by(chat_id=chat_id).delete()
+            chat = db.session.get(Chat, chat_id)
+            if not chat:
+                chat = Chat(id=chat_id, name="Focus Window Chat")
+                db.session.add(chat)
+
+            for i in range(25):
+                role = "user" if i % 2 == 0 else "assistant"
+                db.session.add(
+                    Message(
+                        id=f"fw-msg-{i:02d}",
+                        chat_id=chat_id,
+                        role=role,
+                        model="test-mp-1" if role == "assistant" else "user",
+                        content=f"hist-{i}",
+                        date_time=f"2026-12-01T10:00:{i:02d}",
+                    )
+                )
+            db.session.add(
+                Message(
+                    id="fw-msg-new",
+                    chat_id=chat_id,
+                    role="user",
+                    model="user",
+                    content="new-user-msg",
+                    date_time="2026-12-01T10:01:00",
+                )
+            )
+            db.session.commit()
+
+        # Set focus_window = 10 via /api/preferences
+        pref_res = self.client.post("/api/preferences", json={"focus_window": 10})
+        self.assertEqual(pref_res.status_code, 200)
+        self.assertEqual(pref_res.get_json()["focus_window"], 10)
+
+        response = self.client.post(
+            f"/api/chats/{chat_id}/generate",
+            json={"model": "test-mp-1", "instance_id": "test-inst-1"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(mock_client.chat.called)
+
+        call_kwargs = mock_client.chat.call_args[1]
+        self.assertEqual(call_kwargs.get("tools"), dummy_ollama_tools)
+        sent_messages = call_kwargs.get("messages", [])
+        self.assertEqual(sent_messages[0]["role"], "system")
+
+        non_system = [m for m in sent_messages if m.get("role") != "system"]
+        self.assertEqual(len(non_system), 11)
+        expected_contents = [f"hist-{i}" for i in range(15, 25)] + ["new-user-msg"]
+        self.assertEqual([m["content"] for m in non_system], expected_contents)
+        self.assertNotIn(" **LLM still processing.**", [m["content"] for m in non_system])
+
+        # Reset preference to 0 (unlimited) and verify full 26 messages are sent
+        mock_client.chat.reset_mock()
+        mock_client.chat.return_value = iter([chunk])
+        self.client.post("/api/preferences", json={"focus_window": 0})
+        with self.app.app_context():
+            Message.query.filter(
+                Message.chat_id == chat_id,
+                Message.content == " **LLM still processing.**",
+            ).delete()
+            Message.query.filter(
+                Message.chat_id == chat_id,
+                Message.content == "Focused reply.",
+            ).delete()
+            db.session.commit()
+
+        response_all = self.client.post(
+            f"/api/chats/{chat_id}/generate",
+            json={"model": "test-mp-1", "instance_id": "test-inst-1"},
+        )
+        self.assertEqual(response_all.status_code, 200)
+        sent_all = mock_client.chat.call_args[1].get("messages", [])
+        non_system_all = [m for m in sent_all if m.get("role") != "system"]
+        self.assertEqual(len(non_system_all), 26)
+
+        with self.app.app_context():
+            Message.query.filter_by(chat_id=chat_id).delete()
+            chat_obj = db.session.get(Chat, chat_id)
+            if chat_obj:
+                db.session.delete(chat_obj)
+            db.session.commit()
 
 
 if __name__ == "__main__":

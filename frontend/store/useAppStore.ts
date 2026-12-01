@@ -34,6 +34,7 @@ export interface AppPreferences {
     stt_server_url?: string;
     stt_api_key?: string;
     attach_all_files?: boolean;
+    focus_window?: number;
     global_agent_id?: string;
 }
 
@@ -210,6 +211,8 @@ export const triggerDropChatToFolder = (chatId: string, folderId: string) => {
     shellHandlers.dropChat?.(chatId, folderId);
 };
 
+let appPreferencesFetchPromise: Promise<AppPreferences> | null = null;
+
 export const useAppStore = create<AppStoreState>((set, get) => ({
     currentView: "chat",
     setCurrentView: (view) => set({ currentView: view }),
@@ -270,6 +273,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         stt_server_url: "",
         stt_api_key: "",
         attach_all_files: false,
+        focus_window: 0,
         global_agent_id: "",
     },
 
@@ -646,37 +650,43 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     invalidateFolders: () => set({ foldersLoaded: false }),
 
     fetchAppPreferences: async (force = false) => {
-        const { appPreferences, appPreferencesLoaded, appPreferencesLoading } = get();
+        const { appPreferences, appPreferencesLoaded } = get();
         if (appPreferencesLoaded && !force) {
             return appPreferences;
         }
-        if (appPreferencesLoading) {
-            return appPreferences;
+        if (appPreferencesFetchPromise && !force) {
+            return appPreferencesFetchPromise;
         }
 
         set({ appPreferencesLoading: true });
-        try {
-            const res = await apiFetch(`${getApiUrl()}/preferences`);
-            if (res.ok) {
-                const data = await res.json();
-                const merged = { ...get().appPreferences, ...data };
-                if (typeof window !== "undefined") {
-                    try {
-                        if (merged.theme_mode) localStorage.setItem("walpaca_theme_mode", merged.theme_mode);
-                        if (merged.light_theme) localStorage.setItem("walpaca_light_theme", merged.light_theme);
-                        if (merged.dark_theme) localStorage.setItem("walpaca_dark_theme", merged.dark_theme);
-                    } catch {
-                        // ignore storage errors
+        const run = (async () => {
+            try {
+                const res = await apiFetch(`${getApiUrl()}/preferences`);
+                if (res.ok) {
+                    const data = await res.json();
+                    const merged = { ...get().appPreferences, ...data };
+                    if (typeof window !== "undefined") {
+                        try {
+                            if (merged.theme_mode) localStorage.setItem("walpaca_theme_mode", merged.theme_mode);
+                            if (merged.light_theme) localStorage.setItem("walpaca_light_theme", merged.light_theme);
+                            if (merged.dark_theme) localStorage.setItem("walpaca_dark_theme", merged.dark_theme);
+                        } catch {
+                            // ignore storage errors
+                        }
                     }
+                    set({ appPreferences: merged, appPreferencesLoaded: true, appPreferencesLoading: false });
+                    return merged;
                 }
-                set({ appPreferences: merged, appPreferencesLoaded: true, appPreferencesLoading: false });
-                return merged;
+            } catch (err) {
+                console.warn("Zustand: Could not fetch preferences from backend:", err);
+            } finally {
+                appPreferencesFetchPromise = null;
             }
-        } catch (err) {
-            console.warn("Zustand: Could not fetch preferences from backend:", err);
-        }
-        set({ appPreferencesLoaded: true, appPreferencesLoading: false });
-        return get().appPreferences;
+            set({ appPreferencesLoaded: true, appPreferencesLoading: false });
+            return get().appPreferences;
+        })();
+        appPreferencesFetchPromise = run;
+        return run;
     },
 
     setAppPreferences: (prefs) =>

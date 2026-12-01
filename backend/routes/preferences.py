@@ -24,6 +24,7 @@ DEFAULT_PREFERENCES = {
     "stt_api_key": "",
     "attach_all_files": False,
     "global_agent_id": "",
+    "focus_window": 0,
 }
 
 

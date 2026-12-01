@@ -25,6 +25,7 @@ interface PreferencesData {
     stt_server_url?: string;
     stt_api_key?: string;
     attach_all_files?: boolean;
+    focus_window?: number;
     global_agent_id?: string;
 }
 
@@ -50,6 +51,7 @@ export default function PreferencesSettingsPage() {
     const [activeSettingsCategory, setActiveSettingsCategory] = useState<SettingsCategory>("preferences");
 
     const [preferences, setPreferences] = useState<PreferencesData>(appPreferences);
+    const [focusWindowDraft, setFocusWindowDraft] = useState<string>(String(appPreferences.focus_window ?? 0));
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [saveStatus, setSaveStatus] = useState<string>("");
     const [audioDevices, setAudioDevices] = useState<AudioDeviceOption[]>([]);
@@ -68,6 +70,12 @@ export default function PreferencesSettingsPage() {
     const [pinError, setPinError] = useState<string>("");
     const [pinActionLoading, setPinActionLoading] = useState<boolean>(false);
 
+    // Sync local draft when store preferences update
+    useEffect(() => {
+        setPreferences(appPreferences);
+        setFocusWindowDraft(String(appPreferences.focus_window ?? 0));
+    }, [appPreferences]);
+
     // Load preferences from API & store
     useEffect(() => {
         let isMounted = true;
@@ -78,6 +86,7 @@ export default function PreferencesSettingsPage() {
                 const data = await fetchAppPreferences(true);
                 if (isMounted && data) {
                     setPreferences(data);
+                    setFocusWindowDraft(String(data.focus_window ?? 0));
                 }
             } catch (err) {
                 console.warn("Could not load preferences:", err);
@@ -858,6 +867,39 @@ export default function PreferencesSettingsPage() {
                                     onChange={(e) => handleUpdatePreference("attach_all_files", e.target.checked)}
                                     className="w-5 h-5 rounded-md text-[#7678ed] focus:ring-[#7678ed] accent-[#7678ed] cursor-pointer disabled:opacity-50"
                                 />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#e8ebf3]">
+                                <div>
+                                    <h4 className="text-base font-bold text-[#202022]">Focus Window</h4>
+                                    <p className="text-xs text-[#8e90a6] mt-0.5">
+                                        Number of latest history messages sent to the LLM upon a user message (plus system prompt, new user message, and tools). Set to 0 to send full history.
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <span className="text-xs font-medium text-[#8e90a6]">0 = All</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step={1}
+                                        disabled={isLoading}
+                                        value={focusWindowDraft}
+                                        onChange={(e) => setFocusWindowDraft(e.target.value)}
+                                        onBlur={() => {
+                                            const parsed = Math.max(0, Math.floor(Number(focusWindowDraft) || 0));
+                                            setFocusWindowDraft(String(parsed));
+                                            if (parsed !== (preferences.focus_window ?? 0)) {
+                                                handleUpdatePreference("focus_window", parsed);
+                                            }
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === "Enter") {
+                                                e.currentTarget.blur();
+                                            }
+                                        }}
+                                        className="w-24 bg-[#f9fafc] border border-[#e8ebf3] rounded-xl px-3.5 py-2 text-sm text-[#202022] font-semibold outline-none focus:border-[#7678ed] transition-all disabled:opacity-50 text-right"
+                                    />
+                                </div>
                             </div>
 
                             <div className="flex items-center justify-between pb-4 border-b border-[#e8ebf3]">
