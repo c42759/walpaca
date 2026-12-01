@@ -5,6 +5,14 @@ import { useAppStore } from "@/store/useAppStore";
 import { ArrowLeftIcon, ServerIcon, OneOnOneIcon } from "../icons/Icons";
 import { AvatarMedia } from "../ui/AvatarMedia";
 
+export interface ContextUsageInfo {
+    consumedTokens: number;
+    totalTokens: number;
+    rawPercentage: number;
+    percentage: number;
+    isOverconsumed: boolean;
+}
+
 export interface ChatHeaderProps {
     title: string;
     subtitle?: string;
@@ -25,6 +33,7 @@ export interface ChatHeaderProps {
     onPrevMatch?: () => void;
     isOneOnOneActive?: boolean;
     onToggleOneOnOne?: () => void;
+    contextUsage?: ContextUsageInfo;
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
@@ -47,6 +56,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     onPrevMatch,
     isOneOnOneActive = false,
     onToggleOneOnOne,
+    contextUsage,
 }) => {
     const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
     const { isRightDrawerOpen, setIsRightDrawerOpen, isRightSidebarCollapsed, setIsRightSidebarCollapsed } = useAppStore();
@@ -109,6 +119,24 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                             <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
                         )}
                     </button>
+                )}
+
+                {/* Smartphone/Mobile Context Usage Percentage (< lg) */}
+                {contextUsage && (
+                    <span
+                        className={`lg:hidden text-[11px] font-bold px-2 py-0.5 rounded-full border shrink-0 cursor-default ${
+                            contextUsage.isOverconsumed
+                                ? "bg-rose-600 text-white border-rose-600 font-extrabold"
+                                : contextUsage.rawPercentage >= 90
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : contextUsage.rawPercentage >= 65
+                                ? "bg-amber-50 text-amber-700 border-amber-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                        title={`Consumed ${contextUsage.consumedTokens.toLocaleString()} from ${contextUsage.totalTokens.toLocaleString()} tokens.`}
+                    >
+                        {contextUsage.percentage}%
+                    </span>
                 )}
 
                 {/* Context Drawer / Sidebar Toggle */}

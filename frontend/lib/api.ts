@@ -4,8 +4,7 @@ export const getApiUrl = (): string => {
     }
 
     if (typeof window !== "undefined") {
-        const { protocol, hostname } = window.location;
-        return `${protocol}//${hostname}:5100/api`;
+        return `${window.location.origin}/api`;
     }
 
     return "http://localhost:5100/api";

@@ -3743,6 +3743,42 @@ export default function ChatPage() {
         return catalog;
     }, [modelPreferences, instanceModelsList, chatAgents, appPreferences?.global_agent_id, selectedChatInstanceId]);
 
+    const contextUsage = useMemo(() => {
+        const selectedInst = instances.find((i) => i.id === selectedChatInstanceId);
+        const selectedPrefKey = (selectedChatModelId || "").toLowerCase();
+        const selectedPref =
+            modelPreferences[selectedChatModelId] ||
+            modelPreferences[selectedPrefKey] ||
+            Object.values(modelPreferences).find((p) => p.id.toLowerCase() === selectedPrefKey);
+
+        const props = selectedInst?.properties as Record<string, unknown> | undefined;
+        const rawNumCtx = props?.num_ctx || props?.context_size || props?.numCtx || props?.context || selectedPref?.num_ctx || 4096;
+        const totalTokens = Number(rawNumCtx) || 4096;
+
+        let consumedTokens = 0;
+        const assistantMsgs = [...messages].reverse().filter((m) => !m.isSelf);
+        for (const msg of assistantMsgs) {
+            const metaAtt = msg.attachments?.find((a) => a.type?.toLowerCase() === "metadata" || a.type?.toLowerCase() === "data");
+            if (metaAtt && metaAtt.content) {
+                const promptMatch = metaAtt.content.match(/Prompt Eval Count\s*\|\s*(\d+)/i);
+                const evalMatch = metaAtt.content.match(/Eval Count\s*\|\s*(\d+)/i);
+                const promptCount = promptMatch ? parseInt(promptMatch[1], 10) : 0;
+                const evalCount = evalMatch ? parseInt(evalMatch[1], 10) : 0;
+                const totalMsgTokens = promptCount + evalCount;
+                if (totalMsgTokens > 0) {
+                    consumedTokens = totalMsgTokens;
+                    break;
+                }
+            }
+        }
+
+        const rawPercentage = (consumedTokens / totalTokens) * 100;
+        const percentage = Math.min(Math.round(rawPercentage), 100);
+        const isOverconsumed = consumedTokens >= totalTokens;
+
+        return { consumedTokens, totalTokens, rawPercentage, percentage, isOverconsumed };
+    }, [instances, selectedChatInstanceId, selectedChatModelId, modelPreferences, messages]);
+
     const extractMentionedAgents = useCallback((text: string) => {
         if (!text) return [];
         const mentionRegex = /@([A-Za-z0-9_.-]+)/g;
@@ -5001,6 +5037,7 @@ export default function ChatPage() {
                                             onPrevMatch={handlePrevMatch}
                                             isOneOnOneActive={isOneOnOneActive}
                                             onToggleOneOnOne={handleToggleOneOnOne}
+                                            contextUsage={contextUsage}
                                         />
 
                                         {/* 1on1 Top Half Stage (Horizontal Split at Middle) */}
@@ -5100,39 +5137,7 @@ export default function ChatPage() {
                         <>
                         {/* Context Card */}
                         {(() => {
-                            const selectedInst = instances.find((i) => i.id === selectedChatInstanceId);
-                            const selectedPrefKey = (selectedChatModelId || "").toLowerCase();
-                            const selectedPref =
-                                modelPreferences[selectedChatModelId] ||
-                                modelPreferences[selectedPrefKey] ||
-                                Object.values(modelPreferences).find((p) => p.id.toLowerCase() === selectedPrefKey);
-
-                            const props = selectedInst?.properties as any;
-                            const rawNumCtx = props?.num_ctx || props?.context_size || props?.numCtx || props?.context || selectedPref?.num_ctx || 4096;
-
-                            const totalTokens = Number(rawNumCtx) || 4096;
-
-                            let consumedTokens = 0;
-                            const assistantMsgs = [...messages].reverse().filter((m) => !m.isSelf);
-
-                            for (const msg of assistantMsgs) {
-                                const metaAtt = msg.attachments?.find((a) => a.type?.toLowerCase() === "metadata" || a.type?.toLowerCase() === "data");
-                                if (metaAtt && metaAtt.content) {
-                                    const promptMatch = metaAtt.content.match(/Prompt Eval Count\s*\|\s*(\d+)/i);
-                                    const evalMatch = metaAtt.content.match(/Eval Count\s*\|\s*(\d+)/i);
-                                    const promptCount = promptMatch ? parseInt(promptMatch[1], 10) : 0;
-                                    const evalCount = evalMatch ? parseInt(evalMatch[1], 10) : 0;
-                                    const totalMsgTokens = promptCount + evalCount;
-                                    if (totalMsgTokens > 0) {
-                                        consumedTokens = totalMsgTokens;
-                                        break;
-                                    }
-                                }
-                            }
-
-                            const rawPercentage = (consumedTokens / totalTokens) * 100;
-                            const percentage = Math.min(Math.round(rawPercentage), 100);
-                            const isOverconsumed = consumedTokens >= totalTokens;
+                            const { consumedTokens, totalTokens, rawPercentage, percentage, isOverconsumed } = contextUsage;
 
                             let cardBg = "bg-white border-[#edf0f7] text-[#202022]";
                             let iconColor = "#7678ed";
